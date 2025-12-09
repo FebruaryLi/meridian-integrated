@@ -1,0 +1,98 @@
+{
+  "permissions": {
+    "defaultMode": "plan"
+  },
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/session-reload.py"
+          }
+        ]
+      },
+      {
+        "matcher": "startup|clear",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/claude-init.py"
+          },
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/startup-prune-completed-tasks.py"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/pre-stop-update.py"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "ExitPlanMode",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/plan-approval-reminder.py"
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/post-compact-guard.py"
+          },
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/pre-compaction-sync.py"
+          }
+        ]
+      },
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/codex-interceptor.py"
+          }
+        ]
+      },
+      {
+        "matcher": "ExitPlanMode",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/plan-review.py"
+          }
+        ]
+      }
+    ],
+    "PermissionRequest": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/permission-auto-approver.py"
+          }
+        ]
+      }
+    ]
+  },
+  "companyAnnouncements": ["Welcome to Meridian! Please star the repo: github.com/markmdev/meridian\n▗▄ ▄▖            █     ▗▖  █            \n▐█ █▌            ▀     ▐▌  ▀            \n▐███▌ ▟█▙  █▟█▌ ██   ▟█▟▌ ██   ▟██▖▐▙██▖\n▐▌█▐▌▐▙▄▟▌ █▘    █  ▐▛ ▜▌  █   ▘▄▟▌▐▛ ▐▌\n▐▌▀▐▌▐▛▀▀▘ █     █  ▐▌ ▐▌  █  ▗█▀▜▌▐▌ ▐▌\n▐▌ ▐▌▝█▄▄▌ █   ▗▄█▄▖▝█▄█▌▗▄█▄▖▐▙▄█▌▐▌ ▐▌\n▝▘ ▝▘ ▝▀▀  ▀   ▝▀▀▀▘ ▝▀▝▘▝▀▀▀▘ ▀▀▝▘▝▘ ▝▘\n[Meridian] Project environment loaded. Core rules, guides, tasks, and memory are now active. Claude will review the context before continuing. If you see any errors during this process, don't worry, they are intentional.", "Welcome to Meridian! Follow me on X for updates: @markmdev\n▗▄ ▄▖            █     ▗▖  █            \n▐█ █▌            ▀     ▐▌  ▀            \n▐███▌ ▟█▙  █▟█▌ ██   ▟█▟▌ ██   ▟██▖▐▙██▖\n▐▌█▐▌▐▙▄▟▌ █▘    █  ▐▛ ▜▌  █   ▘▄▟▌▐▛ ▐▌\n▐▌▀▐▌▐▛▀▀▘ █     █  ▐▌ ▐▌  █  ▗█▀▜▌▐▌ ▐▌\n▐▌ ▐▌▝█▄▄▌ █   ▗▄█▄▖▝█▄█▌▗▄█▄▖▐▙▄█▌▐▌ ▐▌\n▝▘ ▝▘ ▝▀▀  ▀   ▝▀▀▀▘ ▝▀▝▘▝▀▀▀▘ ▀▀▝▘▝▘ ▝▘\n[Meridian] Project environment loaded. Core rules, guides, tasks, and memory are now active. Claude will review the context before continuing. If you see any errors during this process, don't worry, they are intentional."],
+  "includeCoAuthoredBy": false
+}

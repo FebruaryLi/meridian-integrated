@@ -1,0 +1,74 @@
+# Project-level configuration for the Claude workflow
+
+# Project type affects which code guide add-on is loaded:
+# - hackathon   → use CODE_GUIDE_ADDON_HACKATHON.md
+# - standard    → baseline only
+# - production  → use CODE_GUIDE_ADDON_PRODUCTION.md
+project_type: standard
+
+# =============================================================================
+# Stack Configuration (NEW)
+# =============================================================================
+# Each layer can specify a stack addon for framework-specific guidance.
+# Default values provide backward compatibility with existing projects.
+#
+# Frontend options: nextjs-react, vue, svelte, none
+# Backend options: node-typescript, python, go, none
+# Native options: swift-swiftui, none
+stack:
+  frontend: none
+  backend: none
+  native: swift-swiftui
+
+# =============================================================================
+# AI/Codex Optimization Mode (NEW)
+# =============================================================================
+# When true, inject CODE_GUIDE_ADDON_AI_CODEX.md with AI-native development
+# patterns, prompt templates, and codex-wrapper integration guidance.
+ai_codex_mode: true
+
+# Optional: Test-Driven Development mode.
+# When true, inject CODE_GUIDE_ADDON_TDD.md and follow its rules.
+tdd_mode: true
+
+# Plan review: require plan-reviewer agent before exiting plan mode.
+# When false, ExitPlanMode proceeds without review.
+plan_review_enabled: true
+
+# Implementation review: require implementation-reviewer agent before stopping.
+# When false, pre-stop hook skips the implementation review section.
+implementation_review_enabled: true
+
+# Pre-compaction sync: prompt agent to save context before conversation compacts.
+# When false, no warning is given before compaction.
+pre_compaction_sync_enabled: true
+
+# Token threshold for pre-compaction sync warning (default: 150000).
+pre_compaction_sync_threshold: 144000
+
+# =============================================================================
+# Codex Executor Engine Configuration
+# =============================================================================
+# When enabled, Edit/Write operations are delegated to codex-wrapper.
+# When disabled (default), behavior is identical to original Meridian.
+codex_executor:
+  # Enable Codex executor (default: false - original Meridian experience)
+  enabled: true
+
+  # Path to codex-wrapper binary
+  wrapper_command: "codex-wrapper"
+
+  # Coverage threshold percentage (prompts if below)
+  coverage_threshold: 90
+
+  # Timeout in seconds (default: 2 hours)
+  timeout: 7200
+
+  # Enable parallel task execution
+  parallel_enabled: true
+
+  # Resume previous codex sessions (uses Last Session ID from task context)
+  session_resume: true
+
+  # Fall back to Claude Code on failure (default: true for graceful degradation)
+  fallback_to_claude: true

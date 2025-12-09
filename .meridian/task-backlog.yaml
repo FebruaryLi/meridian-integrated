@@ -1,0 +1,11 @@
+# Task Backlog
+# Simple index of tasks - detailed definitions live in .meridian/tasks/TASK-###/
+
+tasks:
+  - id: TASK-001
+    title: "Implement PersistenceClient for SwiftData with TCA integration"
+    priority: P1
+    status: done
+    path: ".meridian/tasks/TASK-001/"
+    plan_path: ".meridian/tasks/TASK-001/plan.md"
+
