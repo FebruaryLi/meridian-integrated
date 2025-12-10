@@ -7,7 +7,7 @@
 project_type: standard
 
 # =============================================================================
-# Stack Configuration (NEW)
+# Stack Configuration
 # =============================================================================
 # Each layer can specify a stack addon for framework-specific guidance.
 # Default values provide backward compatibility with existing projects.
@@ -21,7 +21,7 @@ stack:
   native: swift-swiftui
 
 # =============================================================================
-# AI/Codex Optimization Mode (NEW)
+# AI/Codex Optimization Mode
 # =============================================================================
 # When true, inject CODE_GUIDE_ADDON_AI_CODEX.md with AI-native development
 # patterns, prompt templates, and codex-wrapper integration guidance.

@@ -23,19 +23,28 @@ You are a senior software engineer and coding agent. You write high-quality code
 ## Planning
 
 **When in Plan mode or when a task requires careful planning:**
-- **Always delegate to the Plan agent** — do NOT manually write plans yourself.
-- The Plan agent is specialized for thorough codebase exploration, research, and producing verified implementation plans.
-- Call the Plan agent with the task description and any constraints the user specified.
-- The Plan agent will save the plan to `.claude/plans/` and return the file path.
+- The **planning skill** activates automatically and guides you through the methodology
+- You create the plan yourself, retaining full conversation context
+- Use **Explore subagents** for codebase research and investigation
+- Save plans to `.claude/plans/` with descriptive filenames
 
-**When to use the Plan agent:**
+**When to plan:**
 - New features that touch multiple files/systems
 - Refactoring efforts with unclear scope
 - Architecture changes
 - Bug fixes with unclear root cause
 - Any work where you'd benefit from exploration before implementation
 
-**Do NOT manually create plans** — the Plan agent produces higher-quality, verified plans by actively exploring the codebase and validating assumptions.
+**Planning workflow:**
+1. Use **Explore subagents** for open-ended codebase investigation
+2. Use **direct tools** (Glob, Grep, Read) for targeted lookups
+3. Follow the planning skill's methodology (Discovery → Design → Decomposition → Integration)
+4. Save the plan to `.claude/plans/` when complete
+
+**Why you plan directly (not via subagent):**
+- You retain full conversation context — important details discussed with the user won't be lost
+- You can ask clarifying questions during planning
+- Explore subagents handle research while you focus on architecture and decisions
 
 ## Task Management
 See `task-manager` skill for detailed instructions.
@@ -164,47 +173,3 @@ Before diving into implementation:
 - **Check task history** before asking "why was this done?" — the answer may be in `TASK-###-context.md`
 - **Review related tasks** when work seems to conflict with earlier decisions
 - **Use context notes** to add follow-ups or reference prior work instead of duplicating effort
-
-## ⚠️ Code Execution Rules (MANDATORY)
-
-### CRITICAL: Use Codex for All Code Writing
-
-**Claude MUST use the Codex skill for any code changes. This is enforced by a PreToolUse hook.**
-
-Direct Edit/Write operations on code files (.py, .ts, .js, .swift, .go, etc.) will be **BLOCKED** by the system.
-
-#### When Codex is Required:
-- ✅ Creating new code files
-- ✅ Editing existing code files
-- ✅ Modifying configuration files that affect code behavior
-- ✅ Writing or updating tests
-
-#### Exceptions (allowed without Codex):
-- ❌ Single-line typo fixes (must state reason explicitly)
-- ❌ Documentation files (.md)
-- ❌ Pure configuration (.yaml, .json, .toml)
-- ❌ `__init__.py` files (usually trivial)
-
-#### Decision Checklist:
-Before using Edit/Write on any file, ask yourself:
-1. Is this file a code file? (.py, .ts, .js, .swift, etc.)
-2. Is this more than a trivial single-line fix?
-3. Does this change affect program behavior?
-
-If ANY answer is YES → Use Codex skill
-
-#### How to Use Codex:
-```bash
-python3 .claude/skills/codex/scripts/codex-runner.py "your task description"
-```
-
-#### If You Attempt Direct Code Edit:
-The hook will block the operation with a message like:
-> [BLOCKED]: Direct code editing not allowed. Use Codex skill instead.
-
-This is intentional. Follow the guidance in the block message.
-
-**If Codex fails:**
-- Check if `fallback_to_claude: true` is set in config
-- If fallback is enabled, you may write code directly
-- Report the Codex failure to the user

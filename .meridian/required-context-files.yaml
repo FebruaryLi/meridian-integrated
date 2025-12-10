@@ -1,13 +1,21 @@
-# Files that must always be read at session start or after compaction.
-# The smart blocker will ensure all these files are read before allowing other tools.
+# Files that are automatically injected into the agent's context at session start.
+# These files are wrapped in XML tags and included in the conversation.
 
-# Always required
+# Always injected (in this order)
 core:
-  - .meridian/prompts/agent-operating-manual.md
-  - .meridian/CODE_GUIDE.md
   - .meridian/memory.jsonl
   - .meridian/task-backlog.yaml
-  - .meridian/relevant-docs.md
+  - .meridian/CODE_GUIDE.md
+  - .meridian/prompts/agent-operating-manual.md
+
+# User-provided docs - add any files here to include them in the agent's context.
+# These are injected FIRST, before memory and other core files.
+# Example:
+#   - docs/architecture.md
+#   - docs/api-reference.md
+user_provided_docs:
+  # - docs/architecture.md
+  # - docs/api-reference.md
 
 # Conditional based on project_type in config.yaml
 # hackathon -> CODE_GUIDE_ADDON_HACKATHON.md
@@ -18,31 +26,3 @@ project_type_addons:
 
 # Conditional based on tdd_mode in config.yaml
 tdd_addon: .meridian/CODE_GUIDE_ADDON_TDD.md
-
-# =============================================================================
-# STACK ADDONS (NEW)
-# =============================================================================
-# Conditional based on stack.frontend in config.yaml
-# Default: nextjs-react (for backward compatibility)
-stack_frontend_addons:
-  nextjs-react: .meridian/CODE_GUIDE_STACK_NEXTJS_REACT.md
-  vue: .meridian/CODE_GUIDE_STACK_VUE.md
-  svelte: .meridian/CODE_GUIDE_STACK_SVELTE.md
-
-# Conditional based on stack.backend in config.yaml
-# Default: node-typescript (for backward compatibility)
-stack_backend_addons:
-  node-typescript: .meridian/CODE_GUIDE_STACK_NODE_TYPESCRIPT.md
-  python: .meridian/CODE_GUIDE_STACK_PYTHON.md
-  go: .meridian/CODE_GUIDE_STACK_GO.md
-
-# Conditional based on stack.native in config.yaml
-# Default: none (no native mobile stack)
-stack_native_addons:
-  swift-swiftui: .meridian/CODE_GUIDE_STACK_SWIFT_SWIFTUI.md
-
-# =============================================================================
-# AI/CODEX ADDON (NEW)
-# =============================================================================
-# Conditional based on ai_codex_mode in config.yaml
-ai_codex_addon: .meridian/CODE_GUIDE_ADDON_AI_CODEX.md

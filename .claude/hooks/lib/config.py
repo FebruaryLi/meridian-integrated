@@ -13,6 +13,7 @@ REQUIRED_CONTEXT_CONFIG = ".meridian/required-context-files.yaml"
 PENDING_READS_DIR = ".meridian/.pending-context-reads"
 PRE_COMPACTION_FLAG = ".meridian/.pre-compaction-synced"
 PLAN_REVIEW_FLAG = ".meridian/.plan-review-blocked"
+CONTEXT_ACK_FLAG = ".meridian/.context-acknowledgment-pending"
 
 
 # =============================================================================
@@ -151,7 +152,6 @@ def get_required_files(base_dir: Path) -> list[str]:
             ".meridian/CODE_GUIDE.md",
             ".meridian/memory.jsonl",
             ".meridian/task-backlog.yaml",
-            ".meridian/relevant-docs.md",
         ]
 
     content = config_path.read_text()
@@ -173,37 +173,6 @@ def get_required_files(base_dir: Path) -> list[str]:
         tdd_addon = get_config_value(content, 'tdd_addon')
         if tdd_addon and (base_dir / tdd_addon).exists():
             files.append(tdd_addon)
-
-    # Add stack frontend addon
-    stack_config = get_stack_config(base_dir)
-    stack_frontend_addons = parse_yaml_dict(content, 'stack_frontend_addons')
-    frontend_stack = stack_config['frontend']
-    if frontend_stack and frontend_stack != 'none' and frontend_stack in stack_frontend_addons:
-        addon_path = stack_frontend_addons[frontend_stack]
-        if (base_dir / addon_path).exists():
-            files.append(addon_path)
-
-    # Add stack backend addon
-    stack_backend_addons = parse_yaml_dict(content, 'stack_backend_addons')
-    backend_stack = stack_config['backend']
-    if backend_stack and backend_stack != 'none' and backend_stack in stack_backend_addons:
-        addon_path = stack_backend_addons[backend_stack]
-        if (base_dir / addon_path).exists():
-            files.append(addon_path)
-
-    # Add stack native addon
-    stack_native_addons = parse_yaml_dict(content, 'stack_native_addons')
-    native_stack = stack_config['native']
-    if native_stack and native_stack != 'none' and native_stack in stack_native_addons:
-        addon_path = stack_native_addons[native_stack]
-        if (base_dir / addon_path).exists():
-            files.append(addon_path)
-
-    # Add AI/Codex addon if enabled
-    if get_ai_codex_mode(base_dir):
-        ai_addon = get_config_value(content, 'ai_codex_addon')
-        if ai_addon and (base_dir / ai_addon).exists():
-            files.append(ai_addon)
 
     return files
 
@@ -431,323 +400,127 @@ def build_task_xml(tasks: list[dict], claude_project_dir: str) -> str:
 
 
 # =============================================================================
-# CODEX EXECUTOR HELPERS
+# CONTEXT INJECTION HELPERS
 # =============================================================================
+def build_injected_context(base_dir: Path, claude_project_dir: str, source: str = "startup") -> str:
+    """Build the full injected context string with XML-wrapped file contents.
 
-CODEX_EXECUTOR_DEFAULTS = {
-    'enabled': False,
-    'wrapper_command': 'codex-wrapper',
-    'coverage_threshold': 90,
-    'timeout': 7200,
-    'parallel_enabled': True,
-    'session_resume': True,
-    'fallback_to_claude': True,
-}
+    Args:
+        base_dir: Base directory of the project
+        claude_project_dir: CLAUDE_PROJECT_DIR environment variable value
+        source: Source of the injection (startup, resume, clear, compact)
 
-
-def get_codex_config(base_dir: Path) -> dict:
-    """Read codex_executor config section with defaults.
-
-    Returns a dict with all codex_executor settings, using defaults
-    for any missing values.
+    Returns:
+        Full context string ready for additionalContext injection
     """
-    config = CODEX_EXECUTOR_DEFAULTS.copy()
+    parts = []
 
-    config_path = base_dir / MERIDIAN_CONFIG
-    if not config_path.exists():
-        return config
+    # Header
+    parts.append("<injected-project-context>")
+    parts.append("")
+    parts.append("This context contains critical project information you MUST understand before working.")
+    parts.append("Read and internalize it before responding to the user.")
+    parts.append("")
 
-    try:
+    # Get in-progress tasks
+    in_progress_tasks = get_in_progress_tasks(base_dir)
+
+    # Build ordered file list
+    files_to_inject = []
+
+    # 0. User-provided docs (injected first, before everything else)
+    config_path = base_dir / REQUIRED_CONTEXT_CONFIG
+    if config_path.exists():
         content = config_path.read_text()
+        user_docs = parse_yaml_list(content, 'user_provided_docs')
+        for doc_path in user_docs:
+            full_path = base_dir / doc_path
+            if full_path.exists():
+                files_to_inject.append((doc_path, full_path))
 
-        # Check if codex_executor section exists
-        if 'codex_executor:' not in content:
-            return config
+    # 1. Memory (past decisions)
+    memory_path = base_dir / ".meridian" / "memory.jsonl"
+    if memory_path.exists():
+        files_to_inject.append((".meridian/memory.jsonl", memory_path))
 
-        # Parse codex_executor section
-        codex_section = parse_yaml_dict(content, 'codex_executor')
+    # 2. Task context files (current work)
+    for task in in_progress_tasks:
+        task_id = task.get('id', '')
+        task_path = task.get('path', '')
+        if task_path and task_id:
+            id_part = task_id if task_id.startswith('TASK-') else f"TASK-{task_id}"
+            context_file = base_dir / task_path / f"{id_part}-context.md"
+            if context_file.exists():
+                files_to_inject.append((f"{task_path}{id_part}-context.md", context_file))
 
-        # enabled (boolean)
-        if 'enabled' in codex_section:
-            config['enabled'] = codex_section['enabled'].lower() in ('true', 'yes', 'on', '1')
+    # 3. Task backlog
+    backlog_path = base_dir / ".meridian" / "task-backlog.yaml"
+    if backlog_path.exists():
+        files_to_inject.append((".meridian/task-backlog.yaml", backlog_path))
 
-        # wrapper_command (string)
-        if 'wrapper_command' in codex_section:
-            config['wrapper_command'] = codex_section['wrapper_command'].strip('"\'')
-
-        # coverage_threshold (int)
-        if 'coverage_threshold' in codex_section:
-            try:
-                config['coverage_threshold'] = int(codex_section['coverage_threshold'])
-            except ValueError:
-                pass
-
-        # timeout (int)
-        if 'timeout' in codex_section:
-            try:
-                config['timeout'] = int(codex_section['timeout'])
-            except ValueError:
-                pass
-
-        # parallel_enabled (boolean)
-        if 'parallel_enabled' in codex_section:
-            config['parallel_enabled'] = codex_section['parallel_enabled'].lower() in ('true', 'yes', 'on', '1')
-
-        # session_resume (boolean)
-        if 'session_resume' in codex_section:
-            config['session_resume'] = codex_section['session_resume'].lower() in ('true', 'yes', 'on', '1')
-
-        # fallback_to_claude (boolean)
-        if 'fallback_to_claude' in codex_section:
-            config['fallback_to_claude'] = codex_section['fallback_to_claude'].lower() in ('true', 'yes', 'on', '1')
-
-    except IOError:
-        pass
-
-    return config
-
-
-def get_active_task(base_dir: Path) -> dict | None:
-    """Get the first in_progress task from task-backlog.yaml.
-
-    Returns task dict with keys: id, title, status, path, plan_path
-    Returns None if no in_progress task found.
-    """
-    tasks = get_in_progress_tasks(base_dir)
-
-    # Find first with status 'in_progress' specifically
-    for task in tasks:
-        if task.get('status', '').lower() == 'in_progress':
-            return task
-
-    return None
-
-
-def get_last_session_id(base_dir: Path, task: dict | None) -> str | None:
-    """Extract Last Session ID from task context file.
-
-    Looks for line: "Last Session ID: <uuid>"
-    Returns None if not found or task is None.
-    """
-    if not task:
-        return None
-
-    task_id = task.get('id', '')
-    task_path = task.get('path', '')
-
-    if not task_id or not task_path:
-        return None
-
-    # Build context file path
-    # Handle IDs with or without TASK- prefix
-    id_part = task_id if task_id.startswith('TASK-') else f"TASK-{task_id}"
-    context_file = base_dir / task_path / f"{id_part}-context.md"
-
-    if not context_file.exists():
-        return None
-
-    try:
-        content = context_file.read_text()
-        for line in content.split('\n'):
-            if line.strip().startswith('Last Session ID:'):
-                session_id = line.split(':', 1)[1].strip()
-                if session_id:
-                    return session_id
-    except IOError:
-        pass
-
-    return None
-
-
-def update_task_context_session(base_dir: Path, task: dict | None, session_id: str | None,
-                                coverage: int | None = None, status: str = 'success') -> bool:
-    """Update task context file with codex session info.
-
-    Appends to Codex Sessions table or creates it if missing.
-    Updates Last Session ID field.
-
-    Returns True on success, False on failure.
-    """
-    if not task or not session_id:
-        return False
-
-    task_id = task.get('id', '')
-    task_path = task.get('path', '')
-
-    if not task_id or not task_path:
-        return False
-
-    # Build context file path
-    id_part = task_id if task_id.startswith('TASK-') else f"TASK-{task_id}"
-    context_file = base_dir / task_path / f"{id_part}-context.md"
-
-    if not context_file.exists():
-        return False
-
-    try:
-        from datetime import datetime, timezone
-        timestamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M")
-        coverage_str = f"{coverage}%" if coverage is not None else "N/A"
-        session_short = session_id[:12] + '...' if len(session_id) > 12 else session_id
-
-        content = context_file.read_text()
-
-        # Check if Codex Sessions section exists
-        if '## Codex Sessions' not in content:
-            # Create new section before References
-            session_section = f"""
-## Codex Sessions
-
-| Time | SESSION_ID | Coverage | Status |
-|------|------------|----------|--------|
-| {timestamp} | {session_short} | {coverage_str} | {status} |
-
-Last Session ID: {session_id}
-"""
-            # Insert before References section if it exists
-            if '## References' in content:
-                content = content.replace('## References', f'{session_section}\n## References')
+    # 4. Plan files for in-progress tasks
+    for task in in_progress_tasks:
+        plan_path = task.get('plan_path', '')
+        if plan_path:
+            if plan_path.startswith('/'):
+                full_path = Path(plan_path)
             else:
-                content += session_section
-        else:
-            # Add row to existing table and update Last Session ID
-            lines = content.split('\n')
-            new_lines = []
-            in_sessions = False
-            table_ended = False
-            last_session_updated = False
-            row_added = False
+                full_path = base_dir / plan_path
+            if full_path.exists():
+                files_to_inject.append((plan_path, full_path))
 
-            for i, line in enumerate(lines):
-                if '## Codex Sessions' in line:
-                    in_sessions = True
-                    new_lines.append(line)
-                    continue
+    # 5. CODE_GUIDE and addons
+    code_guide_path = base_dir / ".meridian" / "CODE_GUIDE.md"
+    if code_guide_path.exists():
+        files_to_inject.append((".meridian/CODE_GUIDE.md", code_guide_path))
 
-                if in_sessions and not table_ended:
-                    if line.startswith('|'):
-                        new_lines.append(line)
-                        # Check if this is the last table row (not header/separator)
-                        # by looking ahead to see if next line is not a table row
-                        if i + 1 < len(lines):
-                            next_line = lines[i + 1].strip()
-                            if not next_line.startswith('|') and not row_added:
-                                # This was the last data row, add new row after it
-                                new_lines.append(f"| {timestamp} | {session_short} | {coverage_str} | {status} |")
-                                row_added = True
-                                table_ended = True
-                        continue
-                    else:
-                        if not row_added:
-                            # End of table reached without adding row
-                            new_lines.append(f"| {timestamp} | {session_short} | {coverage_str} | {status} |")
-                            row_added = True
-                        table_ended = True
+    # Get project config for addons
+    project_config = get_project_config(base_dir)
 
-                if line.strip().startswith('Last Session ID:'):
-                    new_lines.append(f"Last Session ID: {session_id}")
-                    last_session_updated = True
-                    continue
+    if project_config['project_type'] == 'hackathon':
+        addon_path = base_dir / ".meridian" / "CODE_GUIDE_ADDON_HACKATHON.md"
+        if addon_path.exists():
+            files_to_inject.append((".meridian/CODE_GUIDE_ADDON_HACKATHON.md", addon_path))
+    elif project_config['project_type'] == 'production':
+        addon_path = base_dir / ".meridian" / "CODE_GUIDE_ADDON_PRODUCTION.md"
+        if addon_path.exists():
+            files_to_inject.append((".meridian/CODE_GUIDE_ADDON_PRODUCTION.md", addon_path))
 
-                new_lines.append(line)
+    if project_config['tdd_mode']:
+        tdd_path = base_dir / ".meridian" / "CODE_GUIDE_ADDON_TDD.md"
+        if tdd_path.exists():
+            files_to_inject.append((".meridian/CODE_GUIDE_ADDON_TDD.md", tdd_path))
 
-            # If Last Session ID wasn't in the file, add it after the table
-            if not last_session_updated:
-                # Find end of Codex Sessions section and add Last Session ID
-                final_lines = []
-                for i, line in enumerate(new_lines):
-                    final_lines.append(line)
-                    if '## Codex Sessions' in line:
-                        # Look for end of section (next ## or end of file)
-                        j = i + 1
-                        while j < len(new_lines):
-                            if new_lines[j].startswith('## ') and '## Codex Sessions' not in new_lines[j]:
-                                break
-                            final_lines.append(new_lines[j])
-                            j += 1
-                        # Add Last Session ID before next section
-                        final_lines.append('')
-                        final_lines.append(f"Last Session ID: {session_id}")
-                        final_lines.append('')
-                        # Add remaining lines
-                        final_lines.extend(new_lines[j:])
-                        new_lines = final_lines
-                        break
+    # 6. Agent operating manual
+    manual_path = base_dir / ".meridian" / "prompts" / "agent-operating-manual.md"
+    if manual_path.exists():
+        files_to_inject.append((".meridian/prompts/agent-operating-manual.md", manual_path))
 
-            content = '\n'.join(new_lines)
+    # Inject each file with XML tags
+    for rel_path, full_path in files_to_inject:
+        try:
+            content = full_path.read_text()
+            parts.append(f'<file path="{rel_path}">')
+            parts.append(content.rstrip())
+            parts.append('</file>')
+            parts.append("")
+        except IOError:
+            parts.append(f'<file path="{rel_path}" error="Could not read file" />')
+            parts.append("")
 
-        context_file.write_text(content)
-        return True
+    # Footer with acknowledgment request
+    parts.append("You have received the complete project context above.")
+    parts.append("This information is CRITICAL for working correctly on this project.")
+    parts.append("")
+    parts.append("Before doing anything else:")
+    parts.append("1. Confirm you have read and understood the memory entries")
+    parts.append("2. Confirm you understand any in-progress tasks and their current state")
+    parts.append("3. Confirm you will follow the CODE_GUIDE conventions")
+    parts.append("4. Confirm you will operate according to the agent-operating-manual")
+    parts.append("")
+    parts.append("Acknowledge this context by briefly stating what you understand about")
+    parts.append("the current project state, then ask the user what they'd like to work on.")
+    parts.append("")
+    parts.append("</injected-project-context>")
 
-    except IOError:
-        return False
-
-
-# =============================================================================
-# STACK CONFIG HELPERS (NEW)
-# =============================================================================
-
-STACK_DEFAULTS = {
-    'frontend': 'nextjs-react',
-    'backend': 'node-typescript',
-    'native': 'none',
-}
-
-
-def get_stack_config(base_dir: Path) -> dict:
-    """Read stack config section with defaults.
-
-    Returns dict with frontend and backend stack choices.
-    Defaults to nextjs-react/node-typescript for backward compatibility.
-    """
-    config = STACK_DEFAULTS.copy()
-
-    config_path = base_dir / MERIDIAN_CONFIG
-    if not config_path.exists():
-        return config
-
-    try:
-        content = config_path.read_text()
-
-        # Check if stack section exists
-        if 'stack:' not in content:
-            return config  # Return defaults (backward compatible)
-
-        stack_section = parse_yaml_dict(content, 'stack')
-
-        if 'frontend' in stack_section:
-            frontend = stack_section['frontend'].strip('"\'')
-            if frontend:  # Allow 'none' or empty to disable
-                config['frontend'] = frontend
-
-        if 'backend' in stack_section:
-            backend = stack_section['backend'].strip('"\'')
-            if backend:
-                config['backend'] = backend
-
-        if 'native' in stack_section:
-            native = stack_section['native'].strip('"\'')
-            if native:
-                config['native'] = native
-
-    except IOError:
-        pass
-
-    return config
-
-
-def get_ai_codex_mode(base_dir: Path) -> bool:
-    """Check if ai_codex_mode is enabled.
-
-    Returns True if ai_codex_mode: true in config.yaml, False otherwise.
-    """
-    config_path = base_dir / MERIDIAN_CONFIG
-    if not config_path.exists():
-        return False
-
-    try:
-        content = config_path.read_text()
-        mode = get_config_value(content, 'ai_codex_mode')
-        return mode.lower() in ('true', 'yes', 'on', '1')
-    except IOError:
-        return False
+    return "\n".join(parts)

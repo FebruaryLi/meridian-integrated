@@ -1,318 +1,495 @@
-# meridian-integrated
+![Logo](https://github.com/user-attachments/assets/9eb140c8-b938-4e77-ab94-0461a6d919fd)
 
-**Meridian + Codex**: Zero-config Claude Code setup with optional Codex execution engine.
+# Meridian
 
-Combines [Meridian](https://github.com/markmdev/meridian)'s deterministic guardrails with [myclaude](https://github.com/cexll/myclaude)'s Codex parallel execution. You still chat normally while Claude orchestrates and Codex executes.
+**Behavioral guardrails for Claude Code** — enforced workflows, persistent context, and quality gates for complex tasks.
 
----
+**Current version:** `0.0.7` (2025-12-09) | [Changelog](CHANGELOG.md)
 
-## Acknowledgements
-
-This project integrates and extends two excellent Claude Code setups:
-
-- **[Meridian](https://github.com/markmdev/meridian)** by [@markmdev](https://x.com/markmdev)
-  Zero-config Claude Code setup with tasks, memory, and deterministic guardrails.
-
-- **[myclaude](https://github.com/cexll/myclaude)** by [@cexll](https://github.com/cexll)
-  Claude Code + Codex dual-agent architecture with parallel execution and SESSION management.
+> If Meridian helps your work, please **star the repo** and share it.
+> Follow updates: [X (@markmdev)](http://x.com/markmdev) • [LinkedIn](http://linkedin.com/in/markmdev)
 
 ---
 
-## Key Feature: Codex Executor
+## The Problem
 
-The main addition is an optional Codex execution engine that delegates code changes to `codex-wrapper`:
+Claude Code is powerful, but on complex tasks it struggles with:
 
+| Problem | What happens |
+|---------|--------------|
+| **Context loss** | After compaction, Claude forgets decisions, requirements, and what it was working on |
+| **No built-in memory** | Claude can't remember lessons learned — it repeats the same mistakes because it doesn't know it already made them |
+| **Forgets prompt details** | With large context, Claude starts ignoring parts of your `CLAUDE.md` instructions |
+| **Shallow planning** | Plans lack depth, miss integration steps, and break during implementation |
+| **No task continuity** | When you return to a task next session, Claude doesn't know what was done, decided, or tried |
+
+You can write instructions in `CLAUDE.md`, but with large context Claude starts forgetting details from the prompt.
+
+---
+
+## What Meridian Does
+
+Meridian uses Claude Code's hooks system to enforce behaviors automatically:
+
+| Capability | How it works |
+|------------|--------------|
+| **Context survives compaction** | Hooks re-inject memory, task state, guidelines, and your docs after every compaction |
+| **Persistent memory** | Lessons learned, architectural decisions, and mistakes are saved to `memory.jsonl` — Claude reads them every session |
+| **Task continuity** | Each task has a context file tracking what was done, decisions made, and next steps — Claude picks up where it left off |
+| **Pre-compaction warning** | Monitors token usage and prompts Claude to save context before compaction happens |
+| **Detailed plans that work** | Planning skill guides Claude through thorough discovery, design, and integration planning |
+| **Quality gates** | Plan-reviewer and implementation-reviewer agents validate work before proceeding |
+| **MCP integrations** | Context7 and DeepWiki provide up-to-date library docs and repository knowledge for planning and review |
+| **Your custom docs injected** | Add your architecture docs, API references, etc. to `required-context-files.yaml` — they're injected every session |
+
+**Your behavior doesn't change.** You talk to Claude the same way. Meridian works behind the scenes.
+
+---
+
+## When Meridian Shines
+
+Meridian is designed for **large, complex, long-running tasks** where:
+- Work spans multiple sessions
+- Context loss would be costly
+- Quality matters
+- You want Claude to learn from past mistakes
+
+For simple tasks (quick edits, one-off questions), Meridian won't help much — but it won't hurt either. It stays out of the way.
+
+---
+
+## Architecture
+
+```mermaid
+flowchart TB
+    subgraph Claude["Claude Code"]
+        User[Developer]
+    end
+
+    subgraph Hooks["Hooks (Enforce Workflow)"]
+        H1[SessionStart]
+        H2[PreToolUse]
+        H3[PostToolUse]
+        H4[Stop]
+    end
+
+    subgraph Skills["Skills (Structured Workflows)"]
+        S1[planning]
+        S2[task-manager]
+        S3[memory-curator]
+    end
+
+    subgraph Agents["Agents (Quality Gates)"]
+        A1[plan-reviewer]
+        A2[implementation-reviewer]
+    end
+
+    subgraph Files[".meridian/ (Persistent State)"]
+        F1[memory.jsonl]
+        F2[task-backlog.yaml]
+        F3[tasks/TASK-###/]
+        F4[CODE_GUIDE.md]
+        F5[config.yaml]
+    end
+
+    User -->|talks to| Claude
+    Claude -->|triggers| Hooks
+    H1 -->|injects context| Files
+    H2 -->|enforces review| Agents
+    H3 -->|reminds task creation| Skills
+    H4 -->|requires updates| Files
+    Skills -->|read/write| Files
+    Agents -->|validate against| Files
 ```
-                    Meridian (Orchestrator)
-                             │
-               ┌─────────────┴─────────────┐
-               │                           │
-         codex_executor:              codex_executor:
-         enabled: false               enabled: true
-               │                           │
-               ↓                           ↓
-         Claude Code                 codex-wrapper
-         (original Meridian)         (parallel + SESSION)
-                                           │
-                                     ┌─────┴─────┐
-                                     ↓           ↓
-                                  Success     Failure
-                                     │           │
-                                     ↓           ↓
-                                  Done      fallback to
-                                           Claude Code
+
+### How Components Work Together
+
+```mermaid
+sequenceDiagram
+    participant Dev as Developer
+    participant CC as Claude Code
+    participant Hook as Hooks
+    participant Skill as Skills
+    participant Agent as Agents
+    participant Files as .meridian/
+
+    Note over Dev,Files: Session Start
+    Dev->>CC: Opens project
+    CC->>Hook: SessionStart triggers
+    Hook->>Files: Reads memory, tasks, guides
+    Hook->>CC: Injects context
+    Hook->>CC: Blocks until acknowledged
+
+    Note over Dev,Files: Planning Phase
+    Dev->>CC: Describes complex task
+    CC->>Skill: Uses planning skill
+    Skill->>CC: Guides through methodology
+    CC->>Hook: Tries to exit plan mode
+    Hook->>Agent: Spawns plan-reviewer
+    Agent->>Files: Reads CODE_GUIDE, memory
+    Agent->>CC: Returns score + findings
+    alt Score < 9
+        CC->>CC: Iterates on plan
+    else Score >= 9
+        Hook->>CC: Allows exit
+    end
+
+    Note over Dev,Files: Implementation Phase
+    CC->>Hook: PreToolUse triggers
+    Hook->>Files: Checks token count
+    alt Approaching limit
+        Hook->>CC: Prompts to save context
+        CC->>Files: Updates TASK-###-context.md
+    end
+    CC->>CC: Implements plan
+
+    Note over Dev,Files: Completion
+    Dev->>CC: Requests stop
+    CC->>Hook: Stop triggers
+    Hook->>CC: Blocks until updates done
+    CC->>Agent: Spawns implementation-reviewer
+    Agent->>Files: Compares to plan
+    Agent->>CC: Returns score + findings
+    CC->>Files: Updates task status
+    CC->>Skill: Uses memory-curator
+    Skill->>Files: Appends to memory.jsonl
+    Hook->>CC: Allows stop
 ```
-
-**What this gives you:**
-
-- **Parallel execution**: Multiple tasks run concurrently via codex-wrapper
-- **SESSION resume**: Codex sessions persist in TASK context files
-- **Coverage enforcement**: 90% test coverage threshold (configurable)
-- **Graceful fallback**: Auto-degrades to Claude Code if Codex unavailable
 
 ---
 
 ## Quick Start
 
-### Basic Installation (Original Meridian Experience)
-
 ```bash
-# Clone this repo
-git clone https://github.com/YOUR_USERNAME/meridian-integrated.git
-cd meridian-integrated
+# Clone Meridian
+git clone https://github.com/markmdev/meridian.git
+cd meridian
 
 # Copy to your project
-cp -R .claude .meridian /path/to/your/project
+cp -R .claude .meridian .mcp.json /path/to/your/project
 cd /path/to/your/project
 
-# Make hooks executable
+# Make scripts executable
 find .claude -type f -name '*.py' -print0 | xargs -0 chmod +x
+
+# (Optional) Configure project type
+# Edit .meridian/config.yaml → project_type: hackathon|standard|production
 ```
 
-Open your project in Claude Code and chat normally in **PLAN MODE**. Done.
+Open your project in Claude Code. Hooks activate automatically, MCP servers connect.
 
-### Enable Codex Executor (Optional)
+---
 
+## Why Not Just CLAUDE.md?
+
+| | `CLAUDE.md` | Meridian |
+|-|-------------|----------|
+| **Large context** | Claude forgets prompt details as context grows | Hooks reinforce key behaviors throughout the session |
+| **Memory** | None | `memory.jsonl` persists lessons across sessions |
+| **Task continuity** | None — each session starts fresh | Context files track progress, decisions, next steps |
+| **Quality gates** | None | Plan review + implementation review before proceeding |
+| **Library docs** | Claude's training data (potentially outdated) | MCP servers provide current documentation |
+| **Custom docs** | Must be read manually each session | Injected automatically via `required-context-files.yaml` |
+
+`CLAUDE.md` is a static prompt. Meridian hooks actively enforce behaviors and inject context throughout the session.
+
+---
+
+## Components Deep Dive
+
+<details>
+<summary><strong>Hooks — Enforce Workflow</strong></summary>
+
+Hooks are Python scripts triggered at Claude Code lifecycle events. They can inject context, block actions, or modify behavior.
+
+| Hook | Trigger | What it does |
+|------|---------|--------------|
+| `claude-init.py` | SessionStart (startup) | Injects memory, tasks, CODE_GUIDE into context |
+| `session-reload.py` | SessionStart (compact) | Re-injects context after compaction |
+| `post-compact-guard.py` | PreToolUse | Blocks first tool until agent acknowledges context |
+| `pre-compaction-sync.py` | PreToolUse | Warns when approaching token limit, prompts context save |
+| `block-plan-agent.py` | PreToolUse (Task) | Redirects deprecated Plan agent to planning skill |
+| `plan-review.py` | PreToolUse (ExitPlanMode) | Requires plan-reviewer before implementation |
+| `plan-approval-reminder.py` | PostToolUse (ExitPlanMode) | Reminds to create task folder |
+| `pre-stop-update.py` | Stop | Requires task/memory updates and implementation review |
+| `startup-prune-completed-tasks.py` | SessionStart | Archives old completed tasks |
+| `permission-auto-approver.py` | PermissionRequest | Auto-approves Meridian operations |
+
+All hooks live in `.claude/hooks/` and share utilities from `.claude/hooks/lib/config.py`.
+
+</details>
+
+<details>
+<summary><strong>Skills — Structured Workflows</strong></summary>
+
+Skills are reusable instruction sets that activate when invoked.
+
+### Planning Skill
+
+Guides Claude through comprehensive planning so plans don't break during implementation:
+1. **Deep Discovery** — Spawn Explore subagents to understand the codebase before writing anything
+2. **Design** — Choose approach, define target state, verify assumptions against actual code
+3. **Decomposition** — Break into subtasks with clear dependencies
+4. **Integration** — Explicitly plan how modules connect (mandatory for multi-module plans)
+
+Plans describe **what and why**, not how. The plan-reviewer agent validates plans against the actual codebase before implementation begins.
+
+### Task Manager Skill
+
+Creates and manages task folders. Each task has a context file (`TASK-###-context.md`) that serves as the **single source of truth** for that work:
+- What was done and what's left
+- Key decisions and why they were made
+- Problems encountered and how they were solved
+- Links to plan and related files
+
+**Why this matters:** When you return to a task (or Claude resumes after compaction), the context file tells Claude exactly where things stand. No re-explaining, no lost progress.
+
+### Memory Curator Skill
+
+Manages `memory.jsonl` via scripts (never edit manually):
 ```bash
-# 1. Install Codex CLI
-npm install -g @openai/codex
+# Add entry
+python3 .claude/skills/memory-curator/scripts/add_memory_entry.py \
+  --summary "Lesson learned about X" \
+  --tags architecture,pattern \
+  --links "TASK-042 src/service.ts"
 
-# 2. Install codex-wrapper
-# macOS Apple Silicon:
-curl -fsSL "https://github.com/cexll/myclaude/releases/latest/download/codex-wrapper-darwin-arm64" \
-  -o /usr/local/bin/codex-wrapper && chmod +x /usr/local/bin/codex-wrapper
+# Edit entry
+python3 .claude/skills/memory-curator/scripts/edit_memory_entry.py \
+  --id mem-0042 --summary "Updated summary"
 
-# macOS Intel:
-curl -fsSL "https://github.com/cexll/myclaude/releases/latest/download/codex-wrapper-darwin-amd64" \
-  -o /usr/local/bin/codex-wrapper && chmod +x /usr/local/bin/codex-wrapper
-
-# Linux amd64:
-curl -fsSL "https://github.com/cexll/myclaude/releases/latest/download/codex-wrapper-linux-amd64" \
-  -o /usr/local/bin/codex-wrapper && chmod +x /usr/local/bin/codex-wrapper
-
-# 3. Enable in config
-# Edit .meridian/config.yaml:
-#   codex_executor:
-#     enabled: true
+# Delete entry
+python3 .claude/skills/memory-curator/scripts/delete_memory_entry.py \
+  --id mem-0042
 ```
 
----
+</details>
 
-## Use Plan Mode (Important)
+<details>
+<summary><strong>Agents — Quality Gates</strong></summary>
 
-**Describe work in Plan mode** so Claude proposes a plan you can approve.
+Agents are specialized subagents that validate work.
 
-When you approve the plan, a hook forces Claude to create a task (`TASK-###` folder with context) and update the backlog—every single time.
+### Plan Reviewer
 
-**Why Plan mode?**
+Validates plans before implementation:
+- Verifies file paths and API assumptions against codebase
+- Checks for missing steps, dependencies, integration plan
+- Uses Context7 and DeepWiki to verify library claims
+- Returns score (must reach 9+ to proceed) + findings
 
-- Planning quality improves (fewer back-and-forths)
-- Exiting Plan mode triggers hooks to persist the task
-- Your repo becomes the *single source of truth* for ongoing work
-- Context survives compaction via TASK context files
+### Implementation Reviewer
 
-> **Shortcut**: Press **Shift + Tab** to switch modes in Claude Code.
+Validates implementations after completion:
+- Compares actual code against plan
+- Flags hardcoded values, TODOs, unused exports
+- Checks integration (no orphaned modules)
+- Returns score (must reach 9+ to ship) + findings
 
+**Multi-Reviewer Strategy:** For large plans, spawn multiple focused reviewers in parallel — one per plan phase plus integration reviewer(s).
+
+</details>
+
+<details>
+<summary><strong>MCP Servers — External Knowledge</strong></summary>
+
+MCP (Model Context Protocol) servers give Claude access to up-to-date external knowledge. Meridian includes two:
+
+### Context7
+
+Queries documentation for any public library. Claude uses this to:
+- Verify library APIs exist and work as expected
+- Find correct usage patterns and examples
+- Check for deprecations or breaking changes
+
+### DeepWiki
+
+Asks questions about any public GitHub repository. Claude uses this to:
+- Understand how external libraries work internally
+- Verify integration patterns are correct
+- Research best practices for specific tools
+
+**Why MCPs matter:** Claude's training data has a cutoff date. When planning or reviewing, Claude can verify claims against current documentation instead of relying on potentially outdated knowledge.
+
+**Configuration:** `.mcp.json` in project root:
+```json
+{
+  "mcpServers": {
+    "context7": {
+      "type": "http",
+      "url": "https://mcp.context7.com/mcp"
+    },
+    "deepwiki": {
+      "type": "http",
+      "url": "https://mcp.deepwiki.com/mcp"
+    }
+  }
+}
 ```
-You (Plan mode) → Claude proposes plan → You approve → Hook creates TASK-### → Implementation
-```
 
----
+</details>
 
-## Configuration
+<details>
+<summary><strong>Configuration</strong></summary>
 
-Edit `.meridian/config.yaml`:
+### Project Config (`.meridian/config.yaml`)
 
 ```yaml
-# Project type: hackathon | standard | production
-project_type: standard
+# Project type → which CODE_GUIDE addon to load
+project_type: standard  # hackathon | standard | production
 
-# Stack configuration (conditional guide loading)
-stack:
-  frontend: nextjs-react    # nextjs-react | vue | svelte | none
-  backend: node-typescript  # node-typescript | python | go | none
-  native: none              # swift-swiftui | none
-
-# AI/Codex development patterns
-ai_codex_mode: true
-
-# Test-Driven Development (overrides all testing rules)
+# TDD mode → tests first
 tdd_mode: false
 
-# Review gates
+# Quality gates
 plan_review_enabled: true
 implementation_review_enabled: true
 
 # Context preservation
 pre_compaction_sync_enabled: true
-pre_compaction_sync_threshold: 144000
-
-# Codex Executor (the main integration)
-codex_executor:
-  enabled: false                # Set true to enable Codex delegation
-  wrapper_command: "codex-wrapper"
-  coverage_threshold: 90        # Prompts if below this %
-  timeout: 7200                 # 2 hours
-  parallel_enabled: true        # Enable parallel task execution
-  session_resume: true          # Resume sessions from TASK context
-  fallback_to_claude: true      # Auto-fallback on failure
+pre_compaction_sync_threshold: 150000  # tokens
 ```
 
----
-
-## Stack Support
-
-Framework-agnostic base guide + conditional stack-specific guides:
-
-| Layer        | Options                                   | Guide File                          |
-| ------------ | ----------------------------------------- | ----------------------------------- |
-| **Frontend** | `nextjs-react`, `vue`, `svelte`, `none`   | `CODE_GUIDE_STACK_*.md`             |
-| **Backend**  | `node-typescript`, `python`, `go`, `none` | `CODE_GUIDE_STACK_*.md`             |
-| **Native**   | `swift-swiftui`, `none`                   | `CODE_GUIDE_STACK_SWIFT_SWIFTUI.md` |
-
-**Precedence**: Baseline → Project-Type Addon → Stack Addon → TDD (if enabled)
-
-### Example: iOS App with Swift/SwiftUI
+### Required Context Files (`.meridian/required-context-files.yaml`)
 
 ```yaml
-stack:
-  frontend: none
-  backend: none
-  native: swift-swiftui
+# Always injected
+core:
+  - .meridian/memory.jsonl
+  - .meridian/task-backlog.yaml
+  - .meridian/CODE_GUIDE.md
+  - .meridian/prompts/agent-operating-manual.md
+
+# Your custom docs (injected FIRST, before core files)
+# Add architecture docs, API references, design specs — anything Claude should always know
+user_provided_docs:
+  - docs/architecture.md
+  - docs/api-reference.md
+
+# Auto-loaded based on project_type
+project_type_addons:
+  hackathon: .meridian/CODE_GUIDE_ADDON_HACKATHON.md
+  production: .meridian/CODE_GUIDE_ADDON_PRODUCTION.md
 ```
 
-This loads `CODE_GUIDE_STACK_SWIFT_SWIFTUI.md` with TCA architecture patterns, iOS 17+ features (SwiftData, @Observable), and TestStore testing.
+**`user_provided_docs`**: Add any project-specific documentation here. These files are injected at the very top of context (before memory and core files), so Claude always has access to your architecture decisions, API contracts, or any other docs you want it to reference.
 
----
+### CODE_GUIDE System
 
-## What's Included
+- **Baseline** (`CODE_GUIDE.md`) — Default standards for Next.js/React + Node/TS
+- **Hackathon Addon** — Relaxes rules for fast prototypes
+- **Production Addon** — Tightens rules for production systems
+- **TDD Addon** — Overrides all testing rules with test-first workflow
 
-### From Meridian
+Precedence: Baseline → Project Type Addon → TDD Addon
 
-- **Task management**: `TASK-###` folders with context files
-- **Memory**: Append-only `memory.jsonl` for durable decisions
-- **Deterministic hooks**: Enforce workflow steps (not just suggest)
-- **Context preservation**: Re-inject guides/memory after compaction
-- **Plan mode workflow**: Plans → Task folders → Backlog
+</details>
 
-### From myclaude
+<details>
+<summary><strong>File Structure</strong></summary>
 
-- **codex-wrapper**: Parallel execution with dependency ordering
-- **SESSION management**: Resume Codex sessions across compaction
-- **Coverage checking**: Enforce test coverage thresholds
-
-### New Integrations
-
-- **Codex executor hook**: Intercepts Edit/Write, delegates to codex-wrapper
-- **Multi-stack architecture**: Framework-agnostic base + conditional guides
-- **Native mobile support**: Swift/SwiftUI with TCA
-- **AI/Codex mode**: CODE_GUIDE_ADDON_AI_CODEX.md for AI-native patterns
-
----
-
-## Hooks
-
-| Hook                          | Event                   | Purpose                                  |
-| ----------------------------- | ----------------------- | ---------------------------------------- |
-| `claude-init.py`              | SessionStart            | Inject guides, memory, backlog, docs     |
-| `session-reload.py`           | Compaction              | Re-inject context after compaction       |
-| `post-compact-guard.py`       | PreToolUse              | Block tools until required files read    |
-| `pre-compaction-sync.py`      | PreToolUse              | Prompt to save context before compaction |
-| `plan-review.py`              | ExitPlanMode            | Require plan-reviewer validation         |
-| `plan-approval-reminder.py`   | PostExitPlanMode        | Create TASK folder, update backlog       |
-| `pre-stop-update.py`          | Stop                    | Verify tests/lint/build before exit      |
-| `permission-auto-approver.py` | PermissionRequest       | Auto-approve safe Meridian actions       |
-| `codex-executor.py`           | PreToolUse (Edit/Write) | Delegate to codex-wrapper                |
-
----
-
-## Skills
-
-| Skill            | Purpose                                        |
-| ---------------- | ---------------------------------------------- |
-| `task-manager`   | Create TASK-### folders with context templates |
-| `memory-curator` | Add/edit/delete entries in memory.jsonl        |
-
----
-
-## Agents
-
-| Agent                     | Purpose                              |
-| ------------------------- | ------------------------------------ |
-| `plan`                    | Create detailed implementation plans |
-| `plan-reviewer`           | Validate plans before implementation |
-| `implementation-reviewer` | Review code changes against specs    |
-
----
-
-## How Codex Executor Works
-
-When `codex_executor.enabled: true`:
-
-1. **Hook intercepts** Edit/Write tool calls
-2. **Check codex-wrapper** availability
-3. **Build task** with file references and TASK context
-4. **Execute** via codex-wrapper (parallel if multiple tasks)
-5. **Parse result**: SESSION_ID, coverage, success/failure
-6. **Update TASK context** with session info for resume
-7. **Fallback** to Claude Code if Codex fails
-
-### SESSION Resume
-
-```markdown
-## Codex Sessions (in TASK-###-context.md)
-
-| Time | SESSION_ID | Coverage | Status |
-|------|------------|----------|--------|
-| 2025-12-08 14:00 | 019a7247... | 92% | success |
-| 2025-12-08 14:30 | 019a7247... | 95% | success (resumed) |
-
-Last Session ID: 019a7247-ac9d-71f3-89e2-a823dbd8fd14
+```
+your-project/
+├── .mcp.json                   # MCP server configuration
+├── .claude/
+│   ├── settings.json          # Hook configuration
+│   ├── hooks/
+│   │   ├── lib/config.py      # Shared utilities
+│   │   ├── claude-init.py     # Session start
+│   │   ├── session-reload.py  # Post-compaction
+│   │   ├── post-compact-guard.py
+│   │   ├── pre-compaction-sync.py
+│   │   ├── plan-review.py
+│   │   ├── plan-approval-reminder.py
+│   │   ├── pre-stop-update.py
+│   │   ├── block-plan-agent.py
+│   │   ├── startup-prune-completed-tasks.py
+│   │   └── permission-auto-approver.py
+│   ├── skills/
+│   │   ├── planning/SKILL.md
+│   │   ├── task-manager/
+│   │   │   ├── SKILL.md
+│   │   │   └── scripts/create-task.py
+│   │   └── memory-curator/
+│   │       ├── SKILL.md
+│   │       └── scripts/
+│   │           ├── add_memory_entry.py
+│   │           ├── edit_memory_entry.py
+│   │           └── delete_memory_entry.py
+│   └── agents/
+│       ├── plan-reviewer.md
+│       └── implementation-reviewer.md
+├── .meridian/
+│   ├── config.yaml                   # Project configuration
+│   ├── required-context-files.yaml   # What gets injected
+│   ├── CODE_GUIDE.md                 # Baseline standards
+│   ├── CODE_GUIDE_ADDON_HACKATHON.md
+│   ├── CODE_GUIDE_ADDON_PRODUCTION.md
+│   ├── CODE_GUIDE_ADDON_TDD.md
+│   ├── memory.jsonl                  # Persistent lessons/decisions
+│   ├── task-backlog.yaml             # Task index
+│   ├── tasks/
+│   │   ├── TASK-000-template/        # Template for new tasks
+│   │   ├── TASK-001/
+│   │   │   └── TASK-001-context.md
+│   │   └── archive/                  # Old completed tasks
+│   └── prompts/
+│       └── agent-operating-manual.md # Agent behavior instructions
+└── your-code/
 ```
 
-After compaction, the hook reads `Last Session ID` and uses `codex-wrapper resume <SESSION_ID>` to continue.
-
----
-
-## Comparison
-
-| Feature                  | Meridian | myclaude | meridian-integrated    |
-| ------------------------ | -------- | -------- | ---------------------- |
-| Zero-config install      | Yes      | Yes      | Yes                    |
-| Task management          | Yes      | No       | Yes                    |
-| Memory (decisions)       | Yes      | No       | Yes                    |
-| Deterministic hooks      | Yes      | No       | Yes                    |
-| Codex parallel execution | No       | Yes      | Yes (optional)         |
-| SESSION resume           | No       | Yes      | Yes (via TASK context) |
-| Coverage enforcement     | No       | Yes      | Yes (configurable)     |
-| Multi-stack guides       | No       | No       | Yes                    |
-| Native mobile (Swift)    | No       | No       | Yes                    |
+</details>
 
 ---
 
 ## FAQ
 
-**Do I need Codex to use this?**
-No. With `codex_executor.enabled: false` (default), it works exactly like original Meridian.
+**Who is Meridian for?**
 
-**What if Codex fails?**
-With `fallback_to_claude: true` (default), it automatically falls back to Claude Code.
+Anyone using Claude Code for complex, multi-session work. Solo developers and teams alike benefit from enforced workflows and persistent context.
 
-**Can I use my own stack not listed?**
-Yes. Edit `CODE_GUIDE.md` directly or create your own `CODE_GUIDE_STACK_*.md`.
+**Does Meridian change how I interact with Claude?**
 
-**How does SESSION resume work?**
-The `codex-executor.py` hook saves Codex SESSION_IDs to TASK context files. After compaction, it reads the last session and uses `codex-wrapper resume` to continue.
+No. You talk to Claude the same way. Meridian works behind the scenes through hooks.
+
+**What happens on simple tasks?**
+
+Nothing. Hooks fire but don't block anything meaningful. The overhead is minimal.
+
+**Can I customize the CODE_GUIDE?**
+
+Yes. Edit `.meridian/CODE_GUIDE.md` to add project-specific rules. It's injected every session.
+
+**Can I disable features?**
+
+Yes. In `.meridian/config.yaml`:
+```yaml
+plan_review_enabled: false
+implementation_review_enabled: false
+pre_compaction_sync_enabled: false
+```
+
+**How is this different from subagents?**
+
+Subagents don't share live context, re-read docs (token waste), and can't be resumed after interrupts. Meridian keeps Claude as the primary agent and injects context directly.
+
+**What are the MCP servers for?**
+
+Context7 and DeepWiki give Claude access to current library documentation. Claude's training data has a cutoff, so when it needs to verify an API exists or check usage patterns, it queries these servers instead of guessing.
 
 ---
 
-## License
+## Contributing
 
-MIT
+PRs and issues welcome at [github.com/markmdev/meridian](https://github.com/markmdev/meridian)
+
+**License:** MIT
 
 ---
 
-## Credits
+## Star & Share
 
-- **Meridian**: [@markmdev](https://github.com/markmdev/meridian)
-- **myclaude**: [@cexll](https://github.com/cexll/myclaude)
+If Meridian improves your Claude Code sessions:
+
+- **Star this repo** so others can find it
+- Share your experience on [X (@markmdev)](http://x.com/markmdev) or [LinkedIn](http://linkedin.com/in/markmdev)
